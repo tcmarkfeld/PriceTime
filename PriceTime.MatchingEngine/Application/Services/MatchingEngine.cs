@@ -5,7 +5,7 @@ namespace PriceTime.MatchingEngine.Application.Services;
 
 public interface IMatchingEngine
 {
-    IReadOnlyList<Trade> Submit(InstrumentId instrument, Order order);
+    OrderSubmissionResult SubmitWithResult(InstrumentId instrument, Order order);
     bool Cancel(InstrumentId instrument, string orderId);
     bool Modify(InstrumentId instrument, string orderId, decimal newQuantity, decimal? newPrice = null);
     IReadOnlyList<Order> GetBids(InstrumentId instrument);
@@ -30,10 +30,10 @@ public sealed class MatchingEngine : IMatchingEngine
         }
     }
 
-    public IReadOnlyList<Trade> Submit(InstrumentId instrument, Order order)
+    public OrderSubmissionResult SubmitWithResult(InstrumentId instrument, Order order)
     {
         var book = GetOrCreateBook(instrument);
-        return book.Process(order);
+        return book.ProcessWithResult(order);
     }
 
     public bool Cancel(InstrumentId instrument, string orderId)
@@ -78,6 +78,10 @@ public sealed class MatchingEngine : IMatchingEngine
 
     private OrderBook GetOrCreateBook(InstrumentId instrument)
     {
-        return _books.GetOrAdd(instrument, _ => new OrderBook());
+        return _books.GetOrAdd(instrument, id =>
+        {
+            _instrumentConfigs.TryGetValue(id, out var config);
+            return new OrderBook(config);
+        });
     }
 }

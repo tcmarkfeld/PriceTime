@@ -114,7 +114,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 101m, 5m));
         var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 5m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Single(trades);
         Assert.Equal(OrderStatus.Filled, incoming.Status);
@@ -128,7 +128,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 10m));
         var incoming = NewLimitOrder("B1", OrderSide.Buy, 100m, 4m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Single(trades);
         Assert.Equal(4m, trades[0].Quantity);
@@ -144,7 +144,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 101m, 3m));
         var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 4m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Equal(2, trades.Count);
         Assert.Equal(2m, trades[0].Quantity);
@@ -162,7 +162,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 100m, 2m, t0.AddSeconds(1)));
         var incoming = NewLimitOrder("B1", OrderSide.Buy, 100m, 3m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Equal(2, trades.Count);
         Assert.Equal("S1", trades[0].SellOrderId);
@@ -178,7 +178,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 105m, 2m));
         var incoming = NewMarketOrder("MB1", OrderSide.Buy, 3m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Equal(2, trades.Count);
         Assert.Equal(100m, trades[0].Price);
@@ -195,7 +195,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("B2", OrderSide.Buy, 100m, 2m));
         var incoming = NewMarketOrder("MS1", OrderSide.Sell, 3m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Equal(2, trades.Count);
         Assert.Equal(105m, trades[0].Price);
@@ -210,7 +210,7 @@ public sealed class OrderBookTests
         var sut = new OrderBook();
         var incoming = NewMarketOrder("M0", OrderSide.Buy, 2m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Empty(trades);
         Assert.Equal(OrderStatus.Cancelled, incoming.Status);
@@ -223,7 +223,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 102m, 1m));
         var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 1m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Empty(trades);
         Assert.Equal(OrderStatus.New, incoming.Status);
@@ -237,7 +237,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 2m));
         var incoming = NewLimitOrder("B1", OrderSide.Buy, 105m, 2m);
 
-        var trade = sut.Process(incoming).Single();
+        var trade = sut.ProcessWithResult(incoming).Trades.Single();
 
         Assert.Equal(100m, trade.Price);
     }
@@ -249,7 +249,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("B1", OrderSide.Buy, 100m, 1m));
         var incomingSell = NewLimitOrder("S1", OrderSide.Sell, 99m, 1m);
 
-        var trade = sut.Process(incomingSell).Single();
+        var trade = sut.ProcessWithResult(incomingSell).Trades.Single();
 
         Assert.Equal("B1", trade.BuyOrderId);
         Assert.Equal("S1", trade.SellOrderId);
@@ -263,7 +263,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 101m, 1m));
         var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 2m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Equal(["S1", "S2"], trades.Select(t => t.SellOrderId));
     }
@@ -276,7 +276,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 101m, 3m));
         var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 5m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Equal(2, trades.Count);
         Assert.Equal(OrderStatus.Filled, incoming.Status);
@@ -290,7 +290,7 @@ public sealed class OrderBookTests
         sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 2m));
         var incoming = NewLimitOrder("B1", OrderSide.Buy, 100m, 5m);
 
-        var trades = sut.Process(incoming);
+        var trades = sut.ProcessWithResult(incoming).Trades;
 
         Assert.Single(trades);
         Assert.Equal(OrderStatus.PartiallyFilled, incoming.Status);

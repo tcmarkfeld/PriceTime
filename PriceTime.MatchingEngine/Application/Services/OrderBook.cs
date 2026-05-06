@@ -10,16 +10,22 @@ public interface IOrderBook
     bool ModifyOrder(string orderId, decimal newQuantity, decimal? newPrice = null);
     IReadOnlyList<Order> GetBids();
     IReadOnlyList<Order> GetAsks();
-    IReadOnlyList<Trade> Process(Order incoming);
+    OrderSubmissionResult ProcessWithResult(Order incoming);
 }
 
 public sealed class OrderBook : IOrderBook
 {
     private readonly object _lock = new();
+    private readonly InstrumentConfig? _config;
     private readonly SortedDictionary<decimal, LinkedList<Order>> _bids =
         new(Comparer<decimal>.Create((x, y) => y.CompareTo(x)));
     private readonly SortedDictionary<decimal, LinkedList<Order>> _asks = new();
     private readonly Dictionary<string, OrderIndexEntry> _orderIndex = new(StringComparer.Ordinal);
+
+    public OrderBook(InstrumentConfig? config = null)
+    {
+        _config = config;
+    }
 
     public bool AddOrder(Order order)
     {
@@ -60,6 +66,16 @@ public sealed class OrderBook : IOrderBook
 
             var order = entry.Node.Value;
             if (order.IsTerminal)
+            {
+                return false;
+            }
+
+            if (!IsQuantityValid(newQuantity))
+            {
+                return false;
+            }
+
+            if (newPrice.HasValue && !IsPriceValidForOrderType(OrderType.Limit, newPrice.Value))
             {
                 return false;
             }
@@ -111,10 +127,16 @@ public sealed class OrderBook : IOrderBook
         }
     }
 
-    public IReadOnlyList<Trade> Process(Order incoming)
+    public OrderSubmissionResult ProcessWithResult(Order incoming)
     {
         lock (_lock)
         {
+            if (!ValidateIncomingOrder(incoming, out var rejectionReason))
+            {
+                incoming.TryCancel();
+                return new OrderSubmissionResult(false, [], rejectionReason);
+            }
+
             var trades = new List<Trade>();
             while (incoming.RemainingQuantity > 0m)
             {
@@ -154,6 +176,10 @@ public sealed class OrderBook : IOrderBook
             if (incoming.RemainingQuantity > 0m && incoming.Type == OrderType.Market)
             {
                 incoming.TryCancel();
+                if (trades.Count == 0)
+                {
+                    return new OrderSubmissionResult(false, trades, "NoLiquidity");
+                }
             }
             else if (incoming.RemainingQuantity > 0m)
             {
@@ -165,12 +191,17 @@ public sealed class OrderBook : IOrderBook
                 AddOrderUnsafe(incoming);
             }
 
-            return trades;
+            return new OrderSubmissionResult(true, trades);
         }
     }
 
     private bool AddOrderUnsafe(Order order)
     {
+        if (!ValidateIncomingOrder(order, out _))
+        {
+            return false;
+        }
+
         if (order.Type != OrderType.Limit || order.IsTerminal || order.RemainingQuantity <= 0m)
         {
             return false;
@@ -202,6 +233,7 @@ public sealed class OrderBook : IOrderBook
 
     private static Trade CreateTrade(Order incoming, Order resting, decimal fillQty)
     {
+        // Maker/taker model: execution price is set by resting (maker) order.
         return new Trade
         {
             BuyOrderId = incoming.Side == OrderSide.Buy ? incoming.OrderId : resting.OrderId,
@@ -288,6 +320,80 @@ public sealed class OrderBook : IOrderBook
         }
 
         return level;
+    }
+
+    private bool ValidateIncomingOrder(Order order, out string? rejectionReason)
+    {
+        rejectionReason = null;
+
+        if (!IsQuantityValid(order.Quantity))
+        {
+            rejectionReason = "InvalidQuantity";
+            return false;
+        }
+
+        if (!IsPriceValidForOrderType(order.Type, order.Price))
+        {
+            rejectionReason = "InvalidPrice";
+            return false;
+        }
+
+        return true;
+    }
+
+    private bool IsPriceValidForOrderType(OrderType type, decimal price)
+    {
+        if (type == OrderType.Market)
+        {
+            return true;
+        }
+
+        if (price <= 0m)
+        {
+            return false;
+        }
+
+        if (_config is null || _config.TickSize <= 0m)
+        {
+            return true;
+        }
+
+        return IsStepAligned(price, _config.TickSize);
+    }
+
+    private bool IsQuantityValid(decimal quantity)
+    {
+        if (quantity <= 0m)
+        {
+            return false;
+        }
+
+        if (_config is null)
+        {
+            return true;
+        }
+
+        if (_config.MinOrderSize > 0m && quantity < _config.MinOrderSize)
+        {
+            return false;
+        }
+
+        if (_config.LotSize > 0m && !IsStepAligned(quantity, _config.LotSize))
+        {
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsStepAligned(decimal value, decimal step)
+    {
+        if (step <= 0m)
+        {
+            return true;
+        }
+
+        return value % step == 0m;
     }
 
     private sealed record OrderIndexEntry(OrderSide Side, decimal Price, LinkedListNode<Order> Node);
