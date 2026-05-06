@@ -1,4 +1,7 @@
 <Solution>
+  <Project Path="PriceTime.Host/PriceTime.Host.csproj" />
   <Project Path="PriceTime.MatchingEngine.Tests/PriceTime.MatchingEngine.Tests.csproj" />
   <Project Path="PriceTime.MatchingEngine/PriceTime.MatchingEngine.csproj" />
+  <Project Path="PriceTime.Messaging.Tests/PriceTime.Messaging.Tests.csproj" />
+  <Project Path="PriceTime.Messaging/PriceTime.Messaging.csproj" />
 </Solution>

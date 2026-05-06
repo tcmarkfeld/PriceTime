@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 
 namespace PriceTime.MatchingEngine.Domain.Enums;
 
@@ -33,6 +34,8 @@ public abstract class SmartEnum<TEnum> : IEquatable<SmartEnum<TEnum>>
 
     public static TEnum FromName(string name)
     {
+        RuntimeHelpers.RunClassConstructor(typeof(TEnum).TypeHandle);
+
         if (ByName.TryGetValue(name, out var value))
         {
             return value;
@@ -43,6 +46,8 @@ public abstract class SmartEnum<TEnum> : IEquatable<SmartEnum<TEnum>>
 
     public static TEnum FromValue(string value)
     {
+        RuntimeHelpers.RunClassConstructor(typeof(TEnum).TypeHandle);
+
         if (ByValue.TryGetValue(value, out var enumValue))
         {
             return enumValue;
