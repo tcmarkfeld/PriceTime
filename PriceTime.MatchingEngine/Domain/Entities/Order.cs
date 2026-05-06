@@ -100,4 +100,15 @@ public sealed class Order
         Status = RemainingQuantity == 0m ? OrderStatus.Filled : OrderStatus.PartiallyFilled;
         return true;
     }
+
+    public bool TryMarkOpenAfterMatching()
+    {
+        if (IsTerminal)
+        {
+            return false;
+        }
+
+        Status = RemainingQuantity == Quantity ? OrderStatus.New : OrderStatus.PartiallyFilled;
+        return true;
+    }
 }

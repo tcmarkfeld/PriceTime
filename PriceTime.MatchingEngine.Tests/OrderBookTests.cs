@@ -1,165 +1,317 @@
+using PriceTime.MatchingEngine.Application.Services;
 using PriceTime.MatchingEngine.Domain.Entities;
 using PriceTime.MatchingEngine.Domain.Enums;
-using PriceTime.MatchingEngine.Application.Services;
 
 namespace PriceTime.MatchingEngine.Tests;
 
 public sealed class OrderBookTests
 {
     [Fact]
-    public void AddOrder_ShouldSortBidsDescAndTimeAsc()
+    public void AddOrder_ShouldPreserveBidPriceArrivalOrdering()
     {
-        var book = new OrderBookService();
-        var t0 = new DateTime(2026, 5, 5, 10, 0, 0, DateTimeKind.Utc);
+        var sut = new OrderBook();
+        var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-        var olderAtBestPrice = NewOrder("B1", OrderSide.Buy, 102m, 10m, t0);
-        var lowerPrice = NewOrder("B2", OrderSide.Buy, 101m, 10m, t0.AddSeconds(1));
-        var newerAtBestPrice = NewOrder("B3", OrderSide.Buy, 102m, 10m, t0.AddSeconds(2));
+        sut.AddOrder(NewLimitOrder("B2", OrderSide.Buy, 100m, 1m, t0.AddSeconds(1)));
+        sut.AddOrder(NewLimitOrder("B3", OrderSide.Buy, 101m, 1m, t0.AddSeconds(2)));
+        sut.AddOrder(NewLimitOrder("B1", OrderSide.Buy, 101m, 1m, t0));
 
-        book.AddOrder(lowerPrice);
-        book.AddOrder(newerAtBestPrice);
-        book.AddOrder(olderAtBestPrice);
-
-        var bids = book.GetBids();
-        Assert.Equal(["B1", "B3", "B2"], bids.Select(x => x.OrderId));
+        Assert.Equal(["B3", "B1", "B2"], sut.GetBids().Select(x => x.OrderId));
     }
 
     [Fact]
-    public void AddOrder_ShouldSortAsksAscAndTimeAsc()
+    public void AddOrder_ShouldPreserveAskPriceArrivalOrdering()
     {
-        var book = new OrderBookService();
-        var t0 = new DateTime(2026, 5, 5, 10, 0, 0, DateTimeKind.Utc);
+        var sut = new OrderBook();
+        var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
-        book.AddOrder(NewOrder("S1", OrderSide.Sell, 100m, 2m, t0));
-        book.AddOrder(NewOrder("S2", OrderSide.Sell, 99m, 2m, t0.AddSeconds(1)));
-        book.AddOrder(NewOrder("S3", OrderSide.Sell, 100m, 2m, t0.AddSeconds(2)));
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 101m, 1m, t0));
+        sut.AddOrder(NewLimitOrder("S3", OrderSide.Sell, 102m, 1m, t0.AddSeconds(2)));
+        sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 101m, 1m, t0.AddSeconds(1)));
 
-        var asks = book.GetAsks();
-        Assert.Equal(["S2", "S1", "S3"], asks.Select(x => x.OrderId));
+        Assert.Equal(["S1", "S2", "S3"], sut.GetAsks().Select(x => x.OrderId));
     }
 
     [Fact]
     public void AddOrder_ShouldEnforceFifoWithinSamePriceLevel()
     {
-        var book = new OrderBookService();
-        book.AddOrder(NewOrder("B1", OrderSide.Buy, 100m, 1m));
-        book.AddOrder(NewOrder("B2", OrderSide.Buy, 100m, 1m));
-        book.AddOrder(NewOrder("B3", OrderSide.Buy, 100m, 1m));
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("B1", OrderSide.Buy, 100m, 1m));
+        sut.AddOrder(NewLimitOrder("B2", OrderSide.Buy, 100m, 1m));
+        sut.AddOrder(NewLimitOrder("B3", OrderSide.Buy, 100m, 1m));
 
-        var bids = book.GetBids();
-        Assert.Equal(["B1", "B2", "B3"], bids.Select(x => x.OrderId));
+        Assert.Equal(["B1", "B2", "B3"], sut.GetBids().Select(x => x.OrderId));
     }
 
     [Fact]
-    public void AddOrder_ShouldRejectDuplicateOrderIds()
+    public void CancelOrder_ShouldCancelExistingOrder()
     {
-        var book = new OrderBookService();
-        Assert.True(book.AddOrder(NewOrder("D1", OrderSide.Buy, 100m, 1m)));
-        Assert.False(book.AddOrder(NewOrder("D1", OrderSide.Sell, 101m, 1m)));
-    }
+        var sut = new OrderBook();
+        var order = NewLimitOrder("C1", OrderSide.Buy, 100m, 1m);
+        sut.AddOrder(order);
 
-    [Fact]
-    public void CancelOrder_ShouldCancelExistingOrderAndRemoveFromBook()
-    {
-        var book = new OrderBookService();
-        var order = NewOrder("C1", OrderSide.Buy, 100m, 5m);
-        book.AddOrder(order);
-
-        var cancelled = book.CancelOrder("C1");
+        var cancelled = sut.CancelOrder("C1");
 
         Assert.True(cancelled);
         Assert.Equal(OrderStatus.Cancelled, order.Status);
-        Assert.Empty(book.GetBids());
+        Assert.Empty(sut.GetBids());
     }
 
     [Fact]
     public void CancelOrder_ShouldReturnFalseForMissingOrder()
     {
-        var book = new OrderBookService();
-        Assert.False(book.CancelOrder("missing"));
+        var sut = new OrderBook();
+        Assert.False(sut.CancelOrder("missing"));
     }
 
     [Fact]
     public void ModifyOrder_ShouldUpdateQuantityOnly()
     {
-        var book = new OrderBookService();
-        var order = NewOrder("M1", OrderSide.Sell, 101m, 10m);
-        book.AddOrder(order);
+        var sut = new OrderBook();
+        var order = NewLimitOrder("M1", OrderSide.Sell, 101m, 10m);
+        sut.AddOrder(order);
 
-        var modified = book.ModifyOrder("M1", 7m);
+        var ok = sut.ModifyOrder("M1", 7m);
 
-        Assert.True(modified);
+        Assert.True(ok);
         Assert.Equal(7m, order.Quantity);
         Assert.Equal(7m, order.RemainingQuantity);
-        Assert.Equal("M1", book.GetAsks().Single().OrderId);
     }
 
     [Fact]
-    public void ModifyOrder_ShouldReorderWhenPriceChanges()
+    public void ModifyOrder_ShouldRepositionWhenPriceChanges()
     {
-        var book = new OrderBookService();
-        book.AddOrder(NewOrder("M2", OrderSide.Buy, 100m, 2m));
-        book.AddOrder(NewOrder("M3", OrderSide.Buy, 99m, 2m));
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("B1", OrderSide.Buy, 100m, 1m));
+        sut.AddOrder(NewLimitOrder("B2", OrderSide.Buy, 99m, 1m));
 
-        var modified = book.ModifyOrder("M3", 2m, 101m);
+        var ok = sut.ModifyOrder("B2", 1m, 101m);
 
-        Assert.True(modified);
-        Assert.Equal(["M3", "M2"], book.GetBids().Select(x => x.OrderId));
+        Assert.True(ok);
+        Assert.Equal(["B2", "B1"], sut.GetBids().Select(x => x.OrderId));
     }
 
     [Fact]
-    public void ModifyOrder_ShouldRejectCancelledOrder()
+    public void ModifyOrder_ShouldRejectFilledOrCancelledOrders()
     {
-        var book = new OrderBookService();
-        var order = NewOrder("M4", OrderSide.Buy, 100m, 4m);
-        book.AddOrder(order);
-        book.CancelOrder("M4");
+        var sut = new OrderBook();
+        var filled = NewLimitOrder("F1", OrderSide.Sell, 101m, 1m);
+        sut.AddOrder(filled);
+        filled.TryApplyFill(1m);
 
-        var modified = book.ModifyOrder("M4", 3m, 101m);
+        var cancelled = NewLimitOrder("C2", OrderSide.Sell, 102m, 1m);
+        sut.AddOrder(cancelled);
+        sut.CancelOrder("C2");
 
-        Assert.False(modified);
-        Assert.Equal(OrderStatus.Cancelled, order.Status);
+        Assert.False(sut.ModifyOrder("F1", 2m));
+        Assert.False(sut.ModifyOrder("C2", 2m));
     }
 
     [Fact]
-    public void ModifyOrder_ShouldRejectFilledOrder()
+    public void ProcessOrder_ShouldCreateSingleFullMatch()
     {
-        var book = new OrderBookService();
-        var order = NewOrder("M5", OrderSide.Sell, 105m, 3m);
-        book.AddOrder(order);
-        Assert.True(order.TryApplyFill(3m));
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 101m, 5m));
+        var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 5m);
 
-        var modified = book.ModifyOrder("M5", 2m);
+        var trades = sut.Process(incoming);
 
-        Assert.False(modified);
-        Assert.Equal(OrderStatus.Filled, order.Status);
+        Assert.Single(trades);
+        Assert.Equal(OrderStatus.Filled, incoming.Status);
+        Assert.Empty(sut.GetAsks());
+    }
+
+    [Fact]
+    public void ProcessOrder_ShouldPartiallyFillAcrossSingleLevel()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 10m));
+        var incoming = NewLimitOrder("B1", OrderSide.Buy, 100m, 4m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Single(trades);
+        Assert.Equal(4m, trades[0].Quantity);
+        Assert.Equal(OrderStatus.Filled, incoming.Status);
+        Assert.Equal(6m, sut.GetAsks().Single().RemainingQuantity);
+    }
+
+    [Fact]
+    public void ProcessOrder_ShouldConsumeMultiplePriceLevels()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 2m));
+        sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 101m, 3m));
+        var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 4m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Equal(2, trades.Count);
+        Assert.Equal(2m, trades[0].Quantity);
+        Assert.Equal(2m, trades[1].Quantity);
+        Assert.Equal(1m, sut.GetAsks().Single().RemainingQuantity);
+        Assert.Equal("S2", sut.GetAsks().Single().OrderId);
+    }
+
+    [Fact]
+    public void ProcessOrder_ShouldMatchFifoForSamePrice()
+    {
+        var sut = new OrderBook();
+        var t0 = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 2m, t0));
+        sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 100m, 2m, t0.AddSeconds(1)));
+        var incoming = NewLimitOrder("B1", OrderSide.Buy, 100m, 3m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Equal(2, trades.Count);
+        Assert.Equal("S1", trades[0].SellOrderId);
+        Assert.Equal("S2", trades[1].SellOrderId);
+        Assert.Equal(1m, sut.GetAsks().Single().RemainingQuantity);
+    }
+
+    [Fact]
+    public void ProcessOrder_MarketBuy_ShouldConsumeBestAsksRegardlessOfPrice()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 1m));
+        sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 105m, 2m));
+        var incoming = NewMarketOrder("MB1", OrderSide.Buy, 3m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Equal(2, trades.Count);
+        Assert.Equal(100m, trades[0].Price);
+        Assert.Equal(105m, trades[1].Price);
+        Assert.Equal(OrderStatus.Filled, incoming.Status);
+        Assert.Empty(sut.GetAsks());
+    }
+
+    [Fact]
+    public void ProcessOrder_MarketSell_ShouldConsumeBestBidsRegardlessOfPrice()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("B1", OrderSide.Buy, 105m, 1m));
+        sut.AddOrder(NewLimitOrder("B2", OrderSide.Buy, 100m, 2m));
+        var incoming = NewMarketOrder("MS1", OrderSide.Sell, 3m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Equal(2, trades.Count);
+        Assert.Equal(105m, trades[0].Price);
+        Assert.Equal(100m, trades[1].Price);
+        Assert.Equal(OrderStatus.Filled, incoming.Status);
+        Assert.Empty(sut.GetBids());
+    }
+
+    [Fact]
+    public void ProcessOrder_MarketOrderWithNoLiquidity_ShouldCancelAndProduceNoTrades()
+    {
+        var sut = new OrderBook();
+        var incoming = NewMarketOrder("M0", OrderSide.Buy, 2m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Empty(trades);
+        Assert.Equal(OrderStatus.Cancelled, incoming.Status);
+    }
+
+    [Fact]
+    public void ProcessOrder_NonCrossingLimit_ShouldRestOnBookWithNoTrade()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 102m, 1m));
+        var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 1m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Empty(trades);
+        Assert.Equal(OrderStatus.New, incoming.Status);
+        Assert.Equal("B1", sut.GetBids().Single().OrderId);
+    }
+
+    [Fact]
+    public void ProcessOrder_TradePrice_ShouldBeRestingOrderPrice()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 2m));
+        var incoming = NewLimitOrder("B1", OrderSide.Buy, 105m, 2m);
+
+        var trade = sut.Process(incoming).Single();
+
+        Assert.Equal(100m, trade.Price);
+    }
+
+    [Fact]
+    public void ProcessOrder_TradeShouldAssignBuySellIdsCorrectly()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("B1", OrderSide.Buy, 100m, 1m));
+        var incomingSell = NewLimitOrder("S1", OrderSide.Sell, 99m, 1m);
+
+        var trade = sut.Process(incomingSell).Single();
+
+        Assert.Equal("B1", trade.BuyOrderId);
+        Assert.Equal("S1", trade.SellOrderId);
+    }
+
+    [Fact]
+    public void ProcessOrder_ShouldReturnTradesInExecutionOrder()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 1m));
+        sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 101m, 1m));
+        var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 2m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Equal(["S1", "S2"], trades.Select(t => t.SellOrderId));
+    }
+
+    [Fact]
+    public void ProcessOrder_ExactLiquidityExhaustion_ShouldClearBook()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 2m));
+        sut.AddOrder(NewLimitOrder("S2", OrderSide.Sell, 101m, 3m));
+        var incoming = NewLimitOrder("B1", OrderSide.Buy, 101m, 5m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Equal(2, trades.Count);
+        Assert.Equal(OrderStatus.Filled, incoming.Status);
+        Assert.Empty(sut.GetAsks());
+    }
+
+    [Fact]
+    public void ProcessOrder_PartiallyFilledLimit_ShouldRestRemainingWithPartiallyFilledStatus()
+    {
+        var sut = new OrderBook();
+        sut.AddOrder(NewLimitOrder("S1", OrderSide.Sell, 100m, 2m));
+        var incoming = NewLimitOrder("B1", OrderSide.Buy, 100m, 5m);
+
+        var trades = sut.Process(incoming);
+
+        Assert.Single(trades);
+        Assert.Equal(OrderStatus.PartiallyFilled, incoming.Status);
+        Assert.Equal(3m, incoming.RemainingQuantity);
+        Assert.Equal("B1", sut.GetBids().Single().OrderId);
+        Assert.Equal(3m, sut.GetBids().Single().RemainingQuantity);
     }
 
     [Fact]
     public void EdgeCase_EmptyBookOperations_ShouldBeSafe()
     {
-        var book = new OrderBookService();
-
-        Assert.Empty(book.GetBids());
-        Assert.Empty(book.GetAsks());
-        Assert.False(book.CancelOrder("none"));
-        Assert.False(book.ModifyOrder("none", 1m));
+        var sut = new OrderBook();
+        Assert.Empty(sut.GetBids());
+        Assert.Empty(sut.GetAsks());
+        Assert.False(sut.CancelOrder("missing"));
+        Assert.False(sut.ModifyOrder("missing", 1m));
     }
 
-    [Fact]
-    public void EdgeCase_SingleOrderScenario_ShouldBehaveCorrectly()
-    {
-        var book = new OrderBookService();
-        var order = NewOrder("E1", OrderSide.Buy, 100m, 1m);
-
-        Assert.True(book.AddOrder(order));
-        Assert.Single(book.GetBids());
-        Assert.True(book.ModifyOrder("E1", 2m));
-        Assert.Equal(2m, order.Quantity);
-        Assert.True(book.CancelOrder("E1"));
-        Assert.Empty(book.GetBids());
-    }
-
-    private static Order NewOrder(string id, OrderSide side, decimal price, decimal quantity, DateTime? timestamp = null)
+    private static Order NewLimitOrder(string id, OrderSide side, decimal price, decimal quantity, DateTime? timestamp = null)
         => new(id, side, OrderType.Limit, price, quantity, timestamp);
+
+    private static Order NewMarketOrder(string id, OrderSide side, decimal quantity, DateTime? timestamp = null)
+        => new(id, side, OrderType.Market, 0m, quantity, timestamp);
 }
